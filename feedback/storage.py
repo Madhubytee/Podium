@@ -140,7 +140,9 @@ def db_path() -> Path:
 
 
 def db_url() -> str | None:
-    return os.getenv("SUPABASE_DB_URL") or os.getenv("DATABASE_URL") or None
+    # Forgive stray spaces or quotes pasted into a dashboard along with the link.
+    raw = (os.getenv("SUPABASE_DB_URL") or os.getenv("DATABASE_URL") or "").strip().strip("'\"").strip()
+    return raw or None
 
 
 def _dsn(url: str) -> str:
