@@ -5,10 +5,9 @@ const ClipIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M21 12.5l-8.5 8.5a6 6 0 0 1-8.5-8.5L13 3.5a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8L15 7.3" /></svg>
 )
 
-// "What are we practicing?" The form only collects; onStart / onUpload (from the page) talk to the API.
+// "What are we practicing?" The form only collects; onStart (from the page) talks to the API.
 //   onStart({ occasion, mode, details, audience, time_limit, files })
-//   onUpload({ ...same, recording: File })
-export default function SetupForm({ busy, error, onStart, onUpload }) {
+export default function SetupForm({ busy, error, onStart }) {
   const [occ, setOcc] = useState(OCCASIONS[0])
   const [time, setTime] = useState(OCCASIONS[0].time[OCCASIONS[0].t])
   const [aud, setAud] = useState(OCCASIONS[0].aud[0])
@@ -18,7 +17,6 @@ export default function SetupForm({ busy, error, onStart, onUpload }) {
   const [skipped, setSkipped] = useState([])
   const [over, setOver] = useState(false)
   const tabs = useRef()
-  const recordingInput = useRef()
 
   const pick = (o) => {
     setOcc(o)
@@ -145,11 +143,6 @@ export default function SetupForm({ busy, error, onStart, onUpload }) {
           {busy ? 'Setting up...' : mode === 'record' ? 'Start recording' : occ.start}
         </button>
         <span>Uses your microphone. Camera is optional.</span>
-        <button type="button" className="text-btn" disabled={busy} onClick={() => recordingInput.current.click()}>
-          Or upload a recording
-        </button>
-        <input ref={recordingInput} className="sr" type="file" accept="video/*,audio/*" tabIndex={-1} aria-hidden="true"
-               onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) onUpload({ ...values(), recording: f }) }} />
       </div>
 
       {error && <p className="err" role="alert">{error}</p>}

@@ -2,6 +2,7 @@
 
 const TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
 const VIDEO_BPS = 1_000_000
+const AUDIO_BPS = 32_000
 const AUDIO_TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
 
 export function pickType(audioOnly = false) {
@@ -21,10 +22,14 @@ export async function getMedia(withCamera) {
 }
 
 // Records the whole take. stop() resolves with one Blob.
+// An audio-only stream is recorded at 32 kbps Opus: about 2.4 MB for 10 minutes, which fits the
+// hosting's 4.5 MB upload limit. (Body language is measured live in the browser instead.)
 export function startRecording(stream) {
-  const mimeType = pickType(stream.getVideoTracks().length === 0)
-  // ~1 Mbps video keeps uploads around 7 to 8 MB a minute.
-  const options = { videoBitsPerSecond: VIDEO_BPS, ...(mimeType ? { mimeType } : {}) }
+  const audioOnly = stream.getVideoTracks().length === 0
+  const mimeType = pickType(audioOnly)
+  const options = audioOnly
+    ? { audioBitsPerSecond: AUDIO_BPS, ...(mimeType ? { mimeType } : {}) }
+    : { videoBitsPerSecond: VIDEO_BPS, ...(mimeType ? { mimeType } : {}) }
   const recorder = new MediaRecorder(stream, options)
   const chunks = []
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data)

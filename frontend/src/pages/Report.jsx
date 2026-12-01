@@ -10,6 +10,7 @@ import { clock, round } from '../lib/format'
 
 const POLL_MS = 2000
 const STEPS = [
+  ['queued', 'Waiting in line'],
   ['audio', 'Pulling out the audio'],
   ['transcript', 'Writing down what you said'],
   ['frames', 'Watching your delivery'],
@@ -32,16 +33,24 @@ export default function Report() {
     let cancelled = false
     let timer
     let wasProcessing = false
+    let failures = 0
     setTake(null)
     setError(null)
     const load = () => api.getTake(id).then((t) => {
       if (cancelled) return
+      failures = 0
       setTake(t)
       if (t.status === 'processing' || (t.status === 'recording' && wasProcessing)) {
         wasProcessing = true
         timer = setTimeout(load, POLL_MS)
       } else if (wasProcessing) refresh() // sidebar picks up the new score
-    }).catch((e) => !cancelled && setError(e.message))
+    }).catch((e) => {
+      if (cancelled) return
+      // A blip (server restarting, rate limit, network) shouldn't end the wait; a missing take should.
+      const fatal = [400, 401, 403, 404, 422].includes(e.status)
+      if (!fatal && failures++ < 10) timer = setTimeout(load, POLL_MS * Math.min(2 ** failures, 8))
+      else setError(e.status === 422 ? 'Take not found.' : e.message)
+    })
     load()
     return () => { cancelled = true; clearTimeout(timer) }
   }, [id, refresh])
@@ -49,7 +58,7 @@ export default function Report() {
   const rehearsalId = take?.rehearsal_id
   useEffect(() => {
     if (!rehearsalId) return
-    api.getRehearsal(rehearsalId).then(setRehearsal).catch(() => {})
+    api.getRehearsal(rehearsalId).then(setRehearsal).catch((e) => setError(e.message))
   }, [rehearsalId])
 
   useEffect(() => {

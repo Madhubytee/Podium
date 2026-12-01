@@ -26,8 +26,9 @@ function groupRehearsals(list) {
   return groups
 }
 
-export default function Sidebar({ rehearsals, error, open, activeId, onClose }) {
-  const { enabled, user, signOut } = useAuth()
+export default function Sidebar({ rehearsals, error, open, activeId, onClose, onDelete, name }) {
+  const { enabled, user } = useAuth()
+  const label = name || (enabled ? user?.email : 'Your account')
   return (
     <aside className={`side${open ? ' open' : ''}`} id="side" aria-label="Rehearsals">
       <div className="side-head">
@@ -49,26 +50,39 @@ export default function Sidebar({ rehearsals, error, open, activeId, onClose }) 
         <div className="group" key={g.name}>
           <h3>{g.name}</h3>
           {g.items.map((r) => (
-            <NavLink
-              key={r.id}
-              to={`/practice/rehearsals/${r.id}`}
-              className={({ isActive }) => `thread${isActive || r.id === activeId ? ' active' : ''}`}
-              title={r.title}
-            >
-              <span className="tn">{r.title}</span>
-              <span className="tk">{r.take_count ? `Take ${r.take_count}` : 'No takes'}</span>
-            </NavLink>
+            <div className="thread-row" key={r.id}>
+              <NavLink
+                to={`/practice/rehearsals/${r.id}`}
+                className={({ isActive }) => `thread${isActive || r.id === activeId ? ' active' : ''}`}
+                title={r.title}
+              >
+                <span className="tn">{r.title}</span>
+                <span className="tk">{r.take_count ? `Take ${r.take_count}` : 'No takes'}</span>
+              </NavLink>
+              <button type="button" className="thread-del" aria-label={`Delete ${r.title}`} title="Delete rehearsal"
+                      onClick={() => onDelete(r)}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+              </button>
+            </div>
           ))}
         </div>
       ))}
 
-      <div className="side-foot">
-        <span className="avatar" aria-hidden="true">{user?.email ? user.email.slice(0, 2).toUpperCase() : 'YOU'}</span>
+      {/* Your account opens Settings (voice, timing, camera, your data, sign out). */}
+      <NavLink to="/practice/settings" className={({ isActive }) => `side-foot${isActive ? ' on' : ''}`} title="Settings">
+        <span className="avatar" aria-hidden="true">{initials(name) || (user?.email ? user.email.slice(0, 2).toUpperCase() : 'YOU')}</span>
         <span className="who">
-          <span className="email" title={user?.email}>{enabled ? user?.email : 'Your account'}</span>
-          {enabled && <button type="button" className="text-btn mute small" onClick={signOut}>Sign out</button>}
+          <span className="email" title={user?.email || label}>{label}</span>
+          <span className="sub">Settings</span>
         </span>
-      </div>
+      </NavLink>
     </aside>
   )
+}
+
+// "Madhu Boddu" -> "MB", "Madhu" -> "MA"
+function initials(name) {
+  const words = (name || '').trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return ''
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : words[0].slice(0, 2)).toUpperCase()
 }

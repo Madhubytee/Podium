@@ -32,6 +32,22 @@ export default function Rehearsal() {
     return () => { cancelled = true }
   }, [id, setCrumb])
 
+  // While Oli is still going over a take, check back every few seconds so its score appears.
+  const processing = rehearsal?.takes.some((t) => t.status === 'processing')
+  useEffect(() => {
+    if (!processing) return
+    const timer = setInterval(() => {
+      Promise.all([api.getRehearsal(id), api.progress(id).catch(() => null)])
+        .then(([r, p]) => {
+          setRehearsal(r)
+          if (p) setProgress(p)
+          if (!r.takes.some((t) => t.status === 'processing')) refresh() // sidebar score
+        })
+        .catch(() => { /* try again next tick */ })
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [id, processing, refresh])
+
   if (error) return <div className="body"><div className="report narrow"><p className="err" role="alert">{error}</p><Link className="link" to="/practice">Start a new rehearsal</Link></div></div>
   if (!rehearsal) return <div className="body"><div className="report narrow"><p className="muted">Finding your rehearsal...</p></div></div>
 

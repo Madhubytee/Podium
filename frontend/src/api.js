@@ -4,6 +4,10 @@
 
 import { currentToken, freshToken, supabase } from './lib/supabase'
 
+// Where the backend lives. Empty = same site (local dev proxies /api to :8000). On Vercel, set
+// VITE_API_URL to the backend's address, e.g. https://podium-api.onrender.com
+const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
+
 export class ApiError extends Error {
   constructor(message, status) {
     super(message)
@@ -21,7 +25,7 @@ async function request(path, options = {}) {
   const token = await freshToken()
   const headers = { ...(options.headers ?? {}) }
   if (token) headers.Authorization = `Bearer ${token}`
-  const res = await fetch(`/api${path}`, { ...options, headers })
+  const res = await fetch(`${BASE}/api${path}`, { ...options, headers })
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`
     try {
@@ -52,6 +56,8 @@ function withToken(url) {
 export const api = {
   health: () => request('/health'),
   me: () => request('/me'),
+  deleteAccount: () => request('/me', { method: 'DELETE' }),
+  updateMe: (body) => request('/me', json('PATCH', body)),
   listRehearsals: () => request('/rehearsals'),
   getRehearsal: (id) => request(`/rehearsals/${id}`),
   createRehearsal: (body) => request('/rehearsals', json('POST', body)),
@@ -65,17 +71,48 @@ export const api = {
   createTake: (rehearsalId, mode) => request(`/rehearsals/${rehearsalId}/takes`, json('POST', { mode })),
   getTake: (id) => request(`/takes/${id}`),
   facts: (takeId, ids) => request(`/takes/${takeId}/facts?ids=${ids.join(',')}`),
-  uploadTake: (id, blob, filename) => {
+  // Sends the take's audio (and the body language measured during it). The server analyzes it
+  // before answering, which can take a minute, so this returns two promises:
+  //   sent: the upload finished (safe to move on to the report, which shows progress)
+  //   done: the server's answer (rejects with ApiError, e.g. a 429, or a network error)
+  uploadTake: async (id, blob, filename, vision) => {
+    const token = await freshToken()
     const form = new FormData()
     form.append('file', blob, filename)
-    return request(`/takes/${id}/upload`, { method: 'POST', body: form })
+    if (vision) form.append('vision', JSON.stringify(vision))
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${BASE}/api/takes/${id}/upload`)
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    const failed = () => new ApiError("Couldn't reach Podium's server. Check your connection.", 0)
+    const done = new Promise((resolve, reject) => {
+      xhr.onload = () => {
+        let body = null
+        try { body = JSON.parse(xhr.responseText) } catch { /* not JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300) { resolve(body); return }
+        if (xhr.status === 401 && supabase) signedOut()
+        const detail = body?.detail
+        reject(new ApiError(typeof detail === 'string' ? detail : `${xhr.status} ${xhr.statusText}`, xhr.status))
+      }
+      xhr.onerror = () => reject(failed())
+    })
+    const sent = new Promise((resolve, reject) => {
+      xhr.upload.onload = resolve
+      xhr.upload.onerror = () => reject(failed())
+    })
+    done.catch(() => {}) // callers may stop listening once it's sent
+    sent.catch(() => {})
+    xhr.send(form)
+    return { sent, done }
   },
-  clipUrl: (takeId, start, end) => withToken(`/api/takes/${takeId}/clip?start=${start}&end=${end}`),
-  videoUrl: (takeId) => withToken(`/api/takes/${takeId}/video`),
+  clipUrl: (takeId, start, end) => withToken(`${BASE}/api/takes/${takeId}/clip?start=${start}&end=${end}`),
+  videoUrl: (takeId) => withToken(`${BASE}/api/takes/${takeId}/video`),
+  voiceSession: (takeId) => request(`/takes/${takeId}/voice-session`),
+  addTurn: (takeId, turn) => request(`/takes/${takeId}/turns`, json('POST', turn)),
   liveSocket: async (takeId) => {
     await freshToken()
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-    return new WebSocket(withToken(`${proto}://${location.host}/api/takes/${takeId}/live`))
+    const origin = BASE ? new URL(BASE) : location
+    const proto = origin.protocol === 'https:' ? 'wss' : 'ws'
+    return new WebSocket(withToken(`${proto}://${origin.host}/api/takes/${takeId}/live`))
   },
 }
 

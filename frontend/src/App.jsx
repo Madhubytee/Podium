@@ -5,6 +5,8 @@ import AppShell from './components/app/AppShell'
 import NewRehearsal from './pages/NewRehearsal'
 import NotFound from './pages/NotFound'
 import Login from './pages/Login'
+import Settings from './pages/Settings'
+import Privacy from './pages/Privacy'
 import { RequireAuth } from './auth'
 
 // The heavy pages (MediaPipe, recharts) load on demand so the landing page stays light.
@@ -23,11 +25,13 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/privacy" element={<Privacy />} />
       <Route path="/practice" element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={<NewRehearsal />} />
         <Route path="rehearsals/:id" element={<Lazy><Rehearsal /></Lazy>} />
         <Route path="takes/:id/session" element={<Lazy><Session /></Lazy>} />
         <Route path="takes/:id" element={<Lazy><Report /></Lazy>} />
+        <Route path="settings" element={<Settings />} />
         <Route path="*" element={<NotFound />} />
       </Route>
       <Route path="*" element={<NotFound standalone />} />

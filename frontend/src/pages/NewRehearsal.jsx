@@ -33,11 +33,13 @@ export default function NewRehearsal() {
       }
       fresh.forEach((f) => made.current.uploaded.add(f.name))
     }
-    const take = await api.createTake(rid, mode)
-    made.current = null
+    // Reuse an unrecorded take from a failed upload instead of making another one.
+    const take = made.current.take ?? await api.createTake(rid, mode)
+    made.current.take = take
     refresh()
     return take
   }
+
 
   const run = async (fn) => {
     setBusy(true)
@@ -52,19 +54,13 @@ export default function NewRehearsal() {
 
   const start = (values) => run(async () => {
     const take = await prepare(values)
+    made.current = null
     navigate(`/practice/takes/${take.id}/session`)
-  })
-
-  const upload = ({ recording, ...values }) => run(async () => {
-    const take = await prepare({ ...values, mode: 'upload' })
-    await api.uploadTake(take.id, recording, recording.name)
-    refresh()
-    navigate(`/practice/takes/${take.id}`)
   })
 
   return (
     <div className="body">
-      <SetupForm busy={busy} error={error} onStart={start} onUpload={upload} />
+      <SetupForm busy={busy} error={error} onStart={start} />
     </div>
   )
 }

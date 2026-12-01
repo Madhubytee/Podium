@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@elevenlabs/react": "^1.24.0",
     "@mediapipe/tasks-vision": "1.2.0",
     "@supabase/supabase-js": "2.118.0",
     "react": "19.3.1",

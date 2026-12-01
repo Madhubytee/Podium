@@ -118,7 +118,7 @@ export function Footer() {
     <footer>
       <div className="wrap">
         <Wordmark style={{ fontSize: 18 }} />
-        <span>Group 21 · University of Florida</span>
+        <span><Link to="/privacy">Privacy</Link> · Group 21 · University of Florida</span>
       </div>
     </footer>
   )

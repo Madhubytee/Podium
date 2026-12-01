@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Outlet, useLocation, useOutletContext } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { api } from '../../api'
 import Sidebar from './Sidebar'
 
@@ -10,6 +10,7 @@ export default function AppShell() {
   const [listError, setListError] = useState(null)
   const [open, setOpen] = useState(false)
   const [crumb, setCrumb] = useState({ title: 'New rehearsal' })
+  const [me, setMe] = useState(null) // { name, email } from the server
   const { pathname } = useLocation()
 
   const refresh = useCallback(() => api.listRehearsals()
@@ -17,6 +18,22 @@ export default function AppShell() {
     .catch((e) => setListError(e.status === 429 ? e.message : "Couldn't reach Podium's server.")), [])
 
   useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { api.me().then(setMe).catch(() => {}) }, [])
+
+  const navigate = useNavigate()
+  const remove = async (r) => {
+    if (!window.confirm(`Delete "${r.title}" and all of its takes? This can't be undone.`)) return
+    try {
+      await api.deleteRehearsal(r.id)
+    } catch (e) {
+      window.alert(`Couldn't delete it: ${e.message}`)
+      return
+    }
+    setRehearsals((list) => list?.filter((x) => x.id !== r.id))
+    // If you were looking at it (or one of its takes), go back to a new rehearsal.
+    if (crumb.rehearsalId === r.id || pathname === `/practice/rehearsals/${r.id}`) navigate('/practice')
+    refresh()
+  }
   useEffect(() => { setOpen(false) }, [pathname])
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
@@ -32,6 +49,8 @@ export default function AppShell() {
         open={open}
         activeId={crumb.rehearsalId}
         onClose={() => setOpen(false)}
+        onDelete={remove}
+        name={me?.name}
       />
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
 
@@ -45,11 +64,11 @@ export default function AppShell() {
             {crumb.title}{crumb.sub && <span> · {crumb.sub}</span>}
           </span>
         </div>
-        <Outlet context={{ refresh, setCrumb }} />
+        <Outlet context={{ refresh, setCrumb, me, setMe }} />
       </main>
     </div>
   )
 }
 
-// { refresh(): reload the sidebar, setCrumb({ title, sub?, rehearsalId? }) }
+// { refresh(): reload the sidebar, setCrumb({ title, sub?, rehearsalId? }), me: { name, email }, setMe }
 export const useShell = () => useOutletContext()
