@@ -26,8 +26,19 @@ from .frames import DEFAULT_FPS, extract_frames
 from .transcribe import transcribe
 
 
+import os
+
+# Every take is capped at 10 minutes (plus a little slack for the countdown and upload).
+MAX_DURATION_S = float(os.getenv("PODIUM_MAX_TAKE_SECONDS", "630"))
+
+
 class PreprocessError(RuntimeError):
     pass
+
+
+def _too_long(seconds: float) -> str:
+    return (f"This recording is {seconds / 60:.0f} minutes long. Takes can be up to 10 minutes; "
+            "trim it or record a shorter one.")
 
 
 def preprocess(media_path: str, work_dir: str, fps: float = DEFAULT_FPS,
@@ -45,8 +56,15 @@ def preprocess(media_path: str, work_dir: str, fps: float = DEFAULT_FPS,
     if not info["has_audio"]:
         raise PreprocessError("This recording has no audio track, so there's nothing to coach.")
 
+    if (info["duration_s"] or 0) > MAX_DURATION_S:
+        raise PreprocessError(_too_long(info["duration_s"]))
+
     step("audio")
     audio_path = extract_audio(media_path, str(work / "audio.wav"))
+    # Browser WebM often has no duration header, so check again on the extracted audio
+    # before paying for transcription.
+    if info["duration_s"] is None and _wav_duration(audio_path) > MAX_DURATION_S:
+        raise PreprocessError(_too_long(_wav_duration(audio_path)))
 
     step("transcript")
     transcript = transcribe(audio_path, language=language)

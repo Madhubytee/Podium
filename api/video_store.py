@@ -27,7 +27,8 @@ log = logging.getLogger("podium.video")
 
 
 def backend() -> str:
-    return os.getenv("PODIUM_VIDEO_STORE", "local")
+    """none (default): recordings are deleted after analysis. local / supabase: keep a playback copy."""
+    return os.getenv("PODIUM_VIDEO_STORE", "none")
 
 
 def take_dir(take_id: int) -> Path:
@@ -37,7 +38,9 @@ def take_dir(take_id: int) -> Path:
 
 
 def _supabase():
-    url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    from .auth import supabase_url
+
+    url = supabase_url()
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY")
     if not url or not key:
         raise RuntimeError("PODIUM_VIDEO_STORE=supabase needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.")
@@ -78,7 +81,7 @@ def local_copy(take_id: int, key: str | None) -> Path | None:
         return cached
     url, headers, _bucket = _supabase()
     with httpx.stream("GET", f"{url}/storage/v1/object/{ref}", headers=headers, timeout=300) as resp:
-        if resp.status_code == 404:
+        if resp.status_code in (400, 404):  # Supabase answers 400 "not_found" for a missing object
             return None
         resp.raise_for_status()
         with open(cached, "wb") as out:

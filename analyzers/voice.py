@@ -27,10 +27,12 @@ def analyze_voice(audio_path: str, sentences: list[dict]) -> dict:
     out = {"available": bool(voiced.sum() > 50)}
     if out["available"]:
         v = f0[voiced]
+        lo, hi = np.percentile(v, 5), np.percentile(v, 95)
+        core = v[(v >= lo) & (v <= hi)]  # drop octave jumps so SD and range measure the same thing
         out["pitch"] = {
-            "mean_hz": round(float(v.mean()), 1),
-            "sd_hz": round(float(v.std()), 1),
-            "range_hz": round(float(np.percentile(v, 95) - np.percentile(v, 5)), 1),
+            "mean_hz": round(float(core.mean()), 1),
+            "sd_hz": round(float(core.std()), 1),
+            "range_hz": round(float(hi - lo), 1),
         }
 
     # Volume: RMS in 50 ms frames, as dBFS.

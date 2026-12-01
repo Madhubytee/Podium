@@ -5,7 +5,7 @@ The browser signs in with Supabase and sends its access token on every request
 URLs, which can't set headers). We verify the token's signature here and map
 the Supabase user to a local user id.
 
-When SUPABASE_URL isn't set, auth is off: everyone is the local demo user. That
+When SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL) isn't set, auth is off: everyone is the local demo user. That
 keeps local development and the tests key-free.
 """
 
@@ -28,19 +28,24 @@ class User:
     email: str | None
 
 
+def supabase_url() -> str:
+    """SUPABASE_URL, or the NEXT_PUBLIC_ name Supabase's dashboard hands out."""
+    return (os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL") or "").rstrip("/")
+
+
 def auth_enabled() -> bool:
-    return bool(os.getenv("SUPABASE_URL"))
+    return bool(supabase_url())
 
 
 @lru_cache(maxsize=1)
 def _jwks() -> jwt.PyJWKClient:
-    url = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/.well-known/jwks.json"
+    url = supabase_url() + "/auth/v1/.well-known/jwks.json"
     return jwt.PyJWKClient(url, cache_keys=True, lifespan=3600)
 
 
 def verify_token(token: str) -> dict:
     """Return the token's claims, or raise HTTPException(401)."""
-    issuer = os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1"
+    issuer = supabase_url() + "/auth/v1"
     try:
         alg = jwt.get_unverified_header(token).get("alg")
         if alg == "HS256":

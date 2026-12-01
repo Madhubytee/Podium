@@ -16,6 +16,19 @@ def _is_padding(words: list[dict], i: int) -> bool:
     return token.endswith(",") or ends_sentence(prev) or prev.strip().endswith(",")
 
 
+QUESTION_WORDS = {"why", "what", "how", "who", "where", "when", "which", "that", "this", "the", "a", "an",
+                  "about", "if", "whether", "it", "him", "her", "them", "me", "us"}
+
+
+def _you_know_is_padding(words: list[dict], i: int) -> bool:
+    """'you know, ...' is padding; 'you know why this matters' / 'do you know the' is not."""
+    if words[i + 1]["text"].strip().endswith((",", ".", "?", "!")):
+        return True
+    nxt = norm(words[i + 2]["text"]) if i + 2 < len(words) else ""
+    prev = norm(words[i - 1]["text"]) if i > 0 else ""
+    return nxt not in QUESTION_WORDS and prev not in {"do", "did", "don't", "does", "if", "as"}
+
+
 def analyze_fillers(words: list[dict], speaking_minutes: float) -> dict:
     instances = []
     for i, w in enumerate(words):
@@ -24,6 +37,8 @@ def analyze_fillers(words: list[dict], speaking_minutes: float) -> dict:
             instances.append({"word": t, "start": w["start"], "end": w["end"], "index": i})
 
     for hit in find_phrases(words, PHRASE_FILLERS):
+        if hit["phrase"] == "you know" and not _you_know_is_padding(words, hit["index"]):
+            continue
         instances.append({"word": hit["phrase"], "start": hit["start"], "end": hit["end"], "index": hit["index"]})
 
     instances.sort(key=lambda x: x["start"])

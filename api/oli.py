@@ -49,7 +49,16 @@ def _client():
         raise OliUnavailable("Add OPENAI_API_KEY to .env so Oli can talk back in live mode.")
     from openai import OpenAI
 
-    return OpenAI()
+    return OpenAI(timeout=15, max_retries=1)  # a hung call shouldn't leave Oli "thinking" forever
+
+
+def warm() -> None:
+    """Open the connection to OpenAI ahead of time (a free call), so Oli's first reply
+    doesn't pay for the TLS handshake and client start up (about 2.5 seconds cold)."""
+    try:
+        _client().models.retrieve(MODEL)
+    except Exception:  # only an optimisation
+        pass
 
 
 def system_prompt(rehearsal: dict, files: list[dict], n_questions: int) -> str:

@@ -129,7 +129,7 @@ class InferenceEngine:
             rule_id=rule.id, key=rule.key, name=rule.name, area=rule.area, kind=rule.kind,
             severity=rule.severity, score=round(score, 3), count=count,
             why=rule.then.get("why", ""), tip=rule.then.get("tip", ""), drill=rule.then.get("drill", ""),
-            fact_ids=ids, explanation=match.why, moments=_moments(evidence),
+            fact_ids=ids, explanation=match.why, moments=_moments(evidence, facts.value("duration_s")),
         )
 
 
@@ -239,16 +239,19 @@ def _is_moment(f: Fact) -> bool:
     return f.timed and (f.end - f.start) <= MAX_MOMENT_S
 
 
-def _moments(evidence: list[Fact]) -> list[dict]:
+def _moments(evidence: list[Fact], duration: float | None = None) -> list[dict]:
     """Clip windows around the evidence, padded and merged, worst (longest) first."""
-    spans = sorted(((max(0.0, f.start - CLIP_PAD_S), f.end + CLIP_PAD_S, f) for f in evidence if _is_moment(f)),
-                   key=lambda s: (s[0], s[1]))
+    limit = float(duration) if duration else float("inf")
+    spans = sorted(((max(0.0, f.start - CLIP_PAD_S), min(limit, f.end + CLIP_PAD_S), f)
+                    for f in evidence if _is_moment(f)), key=lambda s: (s[0], s[1]))
     merged: list[list] = []
     for start, end, f in spans:
         if merged and start <= merged[-1][1] and max(merged[-1][1], end) - merged[-1][0] <= MAX_CLIP_S:
             merged[-1][1] = max(merged[-1][1], end)
             merged[-1][2].append(f.id)
         else:
-            merged.append([start, end, [f.id]])
+            if merged and start < merged[-1][1]:
+                start = merged[-1][1]  # too long to merge: start where the previous clip ends
+            merged.append([start, max(start, end), [f.id]])
     merged.sort(key=lambda m: (len(m[2]), m[1] - m[0]), reverse=True)
     return [{"start": round(s, 2), "end": round(e, 2), "fact_ids": ids} for s, e, ids in merged[:MAX_CLIPS]]

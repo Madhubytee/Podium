@@ -10,9 +10,7 @@ import os
 import urllib.request
 from pathlib import Path
 
-import mediapipe as mp
 import numpy as np
-from mediapipe.tasks.python import vision
 
 MODEL_URLS = {
     "face": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
@@ -38,6 +36,9 @@ def _model_path(kind: str) -> str:
 
 
 def _options(kind: str):
+    import mediapipe as mp
+    from mediapipe.tasks.python import vision
+
     base = mp.tasks.BaseOptions(model_asset_path=_model_path(kind))
     video = vision.RunningMode.VIDEO
     if kind == "face":
@@ -63,6 +64,8 @@ def analyze_vision(frames: list[dict], exclude: list[tuple[float, float]] = ()) 
     if not frames:
         return {"available": False, "reason": "camera was off"}
 
+    import mediapipe as mp
+
     face_cls, face_opt = _options("face")
     pose_cls, pose_opt = _options("pose")
     hand_cls, hand_opt = _options("hand")
@@ -84,66 +87,79 @@ def analyze_vision(frames: list[dict], exclude: list[tuple[float, float]] = ()) 
 
 
 def summarize(per_frame: list[dict]) -> dict:
-    face_frames, looking, looking_down, smiles, animated = 0, [], [], [], 0
+    """MediaPipe results for video frames -> the same per-sample measurements the browser sends."""
+    samples = []
     prev_shapes = None
-    gesture_frames = 0
     prev_wrists: dict[str, tuple[float, float]] = {}
-    sway_x = []
-
     for fr in per_frame:
-        t = fr["t"]
+        sample = {"t": fr["t"], "f": 0, "l": 0, "d": 0, "s": 0, "a": 0, "m": 0, "x": None}
         face = fr["face"]
         if face.face_landmarks:
-            face_frames += 1
             yaw, pitch = head_angles(face.facial_transformation_matrixes[0])
-            ok = abs(yaw) <= YAW_OK_DEG and abs(pitch) <= PITCH_OK_DEG
-            looking.append((t, ok))
-            looking_down.append((t, pitch < -PITCH_OK_DEG))
-
             shapes = {b.category_name: b.score for b in face.face_blendshapes[0]}
-            smiles.append((t, (shapes.get("mouthSmileLeft", 0) + shapes.get("mouthSmileRight", 0)) / 2 > SMILE))
             vec = np.array([shapes[k] for k in sorted(shapes)])
-            if prev_shapes is not None and len(vec) == len(prev_shapes):
-                if float(np.mean(np.abs(vec - prev_shapes))) > ANIMATED_DELTA:
-                    animated += 1
+            sample.update(
+                f=1,
+                l=int(abs(yaw) <= YAW_OK_DEG and abs(pitch) <= PITCH_OK_DEG),
+                d=int(pitch < -PITCH_OK_DEG),
+                s=int((shapes.get("mouthSmileLeft", 0) + shapes.get("mouthSmileRight", 0)) / 2 > SMILE),
+                a=int(prev_shapes is not None and len(vec) == len(prev_shapes)
+                      and float(np.mean(np.abs(vec - prev_shapes))) > ANIMATED_DELTA),
+            )
             prev_shapes = vec
 
-        moving = False
         hands = fr["hands"]
         for lm, hd in zip(hands.hand_landmarks or [], hands.handedness or []):
             side = hd[0].category_name
             wrist = (lm[0].x, lm[0].y)
             if side in prev_wrists:
                 dx, dy = wrist[0] - prev_wrists[side][0], wrist[1] - prev_wrists[side][1]
-                moving |= math.hypot(dx, dy) > WRIST_MOVE
+                sample["m"] |= int(math.hypot(dx, dy) > WRIST_MOVE)
             prev_wrists[side] = wrist
         if not hands.hand_landmarks:
             prev_wrists.clear()
-        gesture_frames += moving
 
         pose = fr["pose"]
         if pose.pose_landmarks:
             lm = pose.pose_landmarks[0]
             hips_visible = min(lm[23].visibility, lm[24].visibility) > 0.5
             a, b = (lm[23], lm[24]) if hips_visible else (lm[11], lm[12])
-            sway_x.append((t, (a.x + b.x) / 2))
+            sample["x"] = (a.x + b.x) / 2
+        samples.append(sample)
+    return summarize_samples(samples)
 
-    if face_frames == 0:
+
+def summarize_samples(samples: list[dict], exclude: list[tuple[float, float]] = ()) -> dict:
+    """Body language over the take, from per-sample measurements (about 5 a second):
+    t seconds into the take, f face found, l looking at the camera, d looking down, s smiling,
+    a face moving, m hands moving, x body midpoint across the frame (0 to 1) or None.
+    The browser measures these live with MediaPipe during the take; video never leaves it.
+    Samples while Oli is talking (`exclude`) don't count."""
+    samples = sorted((s for s in samples if not any(a <= s["t"] < b for a, b in exclude)), key=lambda s: s["t"])
+    if not samples:
+        return {"available": False, "reason": "camera was off"}
+    faces = [s for s in samples if s.get("f")]
+    if not faces:
         return {"available": False, "reason": "no face found on camera"}
 
-    duration_min = max((per_frame[-1]["t"] - per_frame[0]["t"]) / 60, 1 / 60)
+    looking = [(s["t"], bool(s.get("l"))) for s in faces]
+    smiles = [(s["t"], bool(s.get("s"))) for s in faces]
+    gesture = sum(1 for s in samples if s.get("m"))
+    sway_x = [(s["t"], float(s["x"])) for s in samples if s.get("x") is not None]
+
+    duration_min = max((samples[-1]["t"] - samples[0]["t"]) / 60, 1 / 60)
     sways = _sway_events(sway_x)
-    smile_starts = [t for i, (t, s) in enumerate(smiles) if s and (i == 0 or not smiles[i - 1][1])]
+    smile_starts = [t for i, (t, on) in enumerate(smiles) if on and (i == 0 or not smiles[i - 1][1])]
     return {
         "available": True,
-        "frames": len(per_frame),
-        "eye_contact_pct": round(100 * sum(ok for _, ok in looking) / face_frames, 1),
-        "looking_down_pct": round(100 * sum(d for _, d in looking_down) / face_frames, 1),
+        "frames": len(samples),
+        "eye_contact_pct": round(100 * sum(ok for _, ok in looking) / len(faces), 1),
+        "looking_down_pct": round(100 * sum(1 for s in faces if s.get("d")) / len(faces), 1),
         "looking_away_spans": _spans([(t, not ok) for t, ok in looking], min_s=3.0),
         "smiles_per_min": round(len(smile_starts) / duration_min, 2),
-        "face_animated_pct": round(100 * animated / face_frames, 1),
-        "gesture_pct": round(100 * gesture_frames / len(per_frame), 1),
-        "hands_still_pct": round(100 - 100 * gesture_frames / len(per_frame), 1),
+        "face_animated_pct": round(100 * sum(1 for s in faces if s.get("a")) / len(faces), 1),
+        "gesture_pct": round(100 * gesture / len(samples), 1),
+        "hands_still_pct": round(100 - 100 * gesture / len(samples), 1),
         "sway_events": sways,
         "sway_per_10s": round(len(sways) / max(duration_min * 6, 1 / 6), 2),
         "timeline": _eye_timeline(looking),
