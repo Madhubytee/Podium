@@ -1,0 +1,9 @@
+# Local development: everything the server needs, plus
+#   faster-whisper  free offline transcription (PODIUM_WHISPER_BACKEND=local)
+#   mediapipe       body language from a video file on the server (the app measures it in the browser)
+#   pytest          the tests
+-r requirements.txt
+faster-whisper>=1.1
+mediapipe>=0.10.14
+opencv-python-headless>=4.10
+pytest>=8
