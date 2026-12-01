@@ -157,6 +157,38 @@ def _dsn(url: str) -> str:
     return f"{scheme}{user}:{quote(password, safe='')}@{rest}"
 
 
+def db_diagnosis() -> str | None:
+    """Why the database link doesn't work, in words that never repeat the link or password."""
+    url = db_url()
+    if not url:
+        return None
+    m = re.match(r"^postgres(?:ql)?://([^:/@]+):(.*)@([^@/:]+)(?::(\d+))?/", url)
+    if not m:
+        return "SUPABASE_DB_URL doesn't look like a postgresql:// link."
+    user, password, host, port = m.groups()
+    if "YOUR-PASSWORD" in password or password.startswith("[") or password.endswith("]"):
+        return "SUPABASE_DB_URL still has [YOUR-PASSWORD] or brackets in it: put just the password there."
+    if host.startswith("db.") and host.endswith(".supabase.co"):
+        return ("SUPABASE_DB_URL is the Direct connection link, which Vercel can't reach. Use Connect -> "
+                "Transaction pooler (host ...pooler.supabase.com, port 6543).")
+    try:
+        import psycopg
+
+        psycopg.connect(_dsn(url), connect_timeout=8, prepare_threshold=None).close()
+    except Exception as exc:
+        text = str(exc).lower()
+        if "password authentication failed" in text or "authentication" in text:
+            return "Supabase refused the password in SUPABASE_DB_URL. Did the password change?"
+        if "tenant or user not found" in text:
+            return "Supabase doesn't recognise the user in SUPABASE_DB_URL (it should be postgres.<project id>)."
+        if "timeout" in text or "timed out" in text:
+            return f"Timed out connecting to {host}:{port or 5432}."
+        if "could not translate host" in text or "name or service not known" in text:
+            return f"Couldn't find the host {host}."
+        return f"Couldn't connect ({type(exc).__name__})."
+    return None
+
+
 def using_postgres() -> bool:
     return bool(db_url())
 

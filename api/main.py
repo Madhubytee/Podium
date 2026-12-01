@@ -109,8 +109,8 @@ def health():
         problems.append("SUPABASE_DB_URL isn't set, so nothing is saved for long on Vercel.")
     try:
         storage.get_user(storage.DEMO_USER)
-    except Exception as exc:  # just the error type: the message can contain the database link
-        problems.append(f"Can't reach the database ({type(exc).__name__}). Check SUPABASE_DB_URL.")
+    except Exception as exc:  # never the raw message: it can contain the database link
+        problems.append(storage.db_diagnosis() or f"Can't reach the database ({type(exc).__name__}).")
     if os.getenv("VERCEL") and not auth_enabled():
         problems.append("NEXT_PUBLIC_SUPABASE_URL isn't set, so login is off.")
     return {"ok": not problems, "oli": bool(os.getenv("OPENAI_API_KEY")), "voice": voice.enabled(),
