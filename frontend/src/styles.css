@@ -439,6 +439,10 @@ fieldset.fields:disabled { opacity: .55; }
 .setting select, .setting input[type=range] { font: inherit; max-width: 260px; }
 .setting input[type=text] { font: inherit; width: 260px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--page); color: var(--ink); }
 .setting input[type=text]:focus-visible { outline: none; border-color: var(--tomato); }
+.name-row { display: flex; gap: 8px; align-items: center; }
+.name-row input[type=text] { width: 200px; }
+.btn.small { min-height: 36px; padding: 0 14px; font-size: 14px; }
+.btn.primary:disabled { opacity: .5; cursor: default; }
 .setting select { padding: 6px 8px; border: 1px solid var(--rule); border-radius: 5px; background: var(--page); color: var(--ink); }
 .settings .danger { color: var(--tomato-deep); }
 .settings .saved { font-size: 13px; color: var(--olive); }

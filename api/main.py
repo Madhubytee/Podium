@@ -46,16 +46,21 @@ VOICE_MONTHLY = float(os.getenv("PODIUM_VOICE_MINUTES_PER_MONTH", "300"))       
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    storage.init_db()
-    from preprocessing.transcribe import warm_up
-    threading.Thread(target=warm_up, name="whisper-warm-up", daemon=True).start()
-    if n := storage.fail_interrupted_takes():
-        log.warning("%d take(s) were mid-analysis when the server stopped; marked as failed.", n)
-    if not auth_enabled():
-        log.warning("SUPABASE_URL is not set: login is OFF and everyone shares the demo account.")
-    days = int(os.getenv("PODIUM_VIDEO_RETENTION_DAYS", "30"))
-    for take in storage.expire_videos(days):
-        video_store.delete(take["id"], take["playback_key"])
+    # A setup problem (say, the database is unreachable) shouldn't stop the server from starting:
+    # it's logged here, and GET /api/health reports it.
+    try:
+        storage.init_db()
+        from preprocessing.transcribe import warm_up
+        threading.Thread(target=warm_up, name="whisper-warm-up", daemon=True).start()
+        if n := storage.fail_interrupted_takes():
+            log.warning("%d take(s) were mid-analysis when the server stopped; marked as failed.", n)
+        if not auth_enabled():
+            log.warning("SUPABASE_URL is not set: login is OFF and everyone shares the demo account.")
+        days = int(os.getenv("PODIUM_VIDEO_RETENTION_DAYS", "30"))
+        for take in storage.expire_videos(days):
+            video_store.delete(take["id"], take["playback_key"])
+    except Exception:
+        log.exception("startup problem")
     yield
 
 
@@ -97,7 +102,19 @@ def owned_take(tid: int, user: User) -> dict:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "oli": bool(os.getenv("OPENAI_API_KEY")), "voice": voice.enabled(), "auth": auth_enabled()}
+    """What's set up, and anything that isn't (no secrets in here: names and states only)."""
+    problems = []
+    database = "supabase" if storage.using_postgres() else "local file"
+    if os.getenv("VERCEL") and database != "supabase":
+        problems.append("SUPABASE_DB_URL isn't set, so nothing is saved for long on Vercel.")
+    try:
+        storage.get_user(storage.DEMO_USER)
+    except Exception as exc:  # just the error type: the message can contain the database link
+        problems.append(f"Can't reach the database ({type(exc).__name__}). Check SUPABASE_DB_URL.")
+    if os.getenv("VERCEL") and not auth_enabled():
+        problems.append("NEXT_PUBLIC_SUPABASE_URL isn't set, so login is off.")
+    return {"ok": not problems, "oli": bool(os.getenv("OPENAI_API_KEY")), "voice": voice.enabled(),
+            "auth": auth_enabled(), "database": database, "problems": problems}
 
 
 @app.get("/api/me")

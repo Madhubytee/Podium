@@ -27,6 +27,7 @@ export default function Settings() {
   const savedTimer = useRef()
   const [name, setName] = useState(null) // null until you start typing: shows the saved name
   const [nameMsg, setNameMsg] = useState(null)
+  const [nameState, setNameState] = useState(null) // null | 'saving' | 'saved'
   const navigate = useNavigate()
 
   useEffect(() => { setCrumb({ title: 'Settings' }) }, [setCrumb])
@@ -56,16 +57,21 @@ export default function Settings() {
   }
 
   const nameValue = name ?? me?.name ?? ''
-  const saveName = async () => {
-    if (name == null || name.trim() === (me?.name ?? '')) return
+  const nameChanged = name != null && name.trim() !== (me?.name ?? '')
+  const saveName = async (e) => {
+    e?.preventDefault()
+    if (!nameChanged) return
     setNameMsg(null)
+    setNameState('saving')
     try {
       const updated = await api.updateMe({ name: name.trim() })
-      setMe(updated)
+      setMe(updated) // the sidebar shows it straight away
       setName(null)
-      flashSaved()
-    } catch (e) {
-      setNameMsg(`Couldn't save your name: ${e.message}`)
+      setNameState('saved')
+      setTimeout(() => setNameState(null), 2500)
+    } catch (err) {
+      setNameState(null)
+      setNameMsg(`Couldn't save your name: ${err.message}`)
     }
   }
 
@@ -104,17 +110,24 @@ export default function Settings() {
     <div className="body">
       <div className="settings">
         <h1>Settings</h1>
-        <p className="muted">Your name is saved to your account; the rest is saved in this browser. {saved && <span className="saved">Saved.</span>}</p>
+        <p className="muted">Your name saves to your account when you click Save. Everything else saves by itself as you change it, in this browser. {saved && <span className="saved">Saved.</span>}</p>
 
         <section>
           <h2>You</h2>
-          <div className="setting">
+          <form className="setting" onSubmit={saveName}>
             <label htmlFor="name">Name</label>
-            <input id="name" type="text" maxLength={60} autoComplete="name" placeholder="What should Oli call you?"
-                   value={nameValue} onChange={(e) => setName(e.target.value)} onBlur={saveName}
-                   onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-            <p className="hint">Shown in the sidebar instead of your email. Leave it empty to show your email.</p>
-          </div>
+            <span className="name-row">
+              <input id="name" type="text" maxLength={60} autoComplete="name" placeholder="What should Oli call you?"
+                     value={nameValue} onChange={(e) => { setName(e.target.value); setNameState(null) }} />
+              <button type="submit" className="btn primary small" disabled={!nameChanged || nameState === 'saving'}>
+                {nameState === 'saving' ? 'Saving...' : 'Save'}
+              </button>
+            </span>
+            <p className="hint">
+              {nameState === 'saved' ? <span className="saved">Saved. </span> : null}
+              Shown in the sidebar instead of your email. Leave it empty to show your email.
+            </p>
+          </form>
           {nameMsg && <p className="hint err" role="alert">{nameMsg}</p>}
         </section>
 

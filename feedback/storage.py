@@ -123,7 +123,15 @@ DEMO_USER = 1
 def storage_dir() -> Path:
     # On Vercel only /tmp is writable (VERCEL=1 is set there).
     path = Path(os.getenv("PODIUM_STORAGE_DIR") or ("/tmp/podium" if os.getenv("VERCEL") else "storage"))
-    path.mkdir(parents=True, exist_ok=True)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError:  # read-only (e.g. PODIUM_STORAGE_DIR=storage on Vercel): use the temp folder
+        import tempfile
+
+        fallback = Path(tempfile.gettempdir()) / "podium"
+        log.warning("can't write to %s; using %s instead", path, fallback)
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
     return path
 
 
@@ -175,7 +183,7 @@ def _pool():
     from psycopg_pool import ConnectionPool
 
     # prepare_threshold=None: Supabase's transaction pooler can't keep prepared statements.
-    return ConnectionPool(_dsn(db_url()), min_size=0, max_size=4, open=True, timeout=20,
+    return ConnectionPool(_dsn(db_url()), min_size=0, max_size=4, open=True, timeout=10,
                           kwargs={"row_factory": dict_row, "prepare_threshold": None, "autocommit": False})
 
 
